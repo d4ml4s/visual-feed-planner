@@ -347,3 +347,4 @@ body.viewing .toast, body.viewing.lib-open .toast { top: calc(64px + env(safe-ar
 .vslider:disabled { opacity: .4; cursor: default; }
 .vtool.vuse { background: #fff; color: #000; }
 @media (hover: hover) { .vtool.vuse:not(:disabled):hover { background: #e6e6e6; } }
+.vctime.bad { color: #ffb3bd; font-weight: 600; }

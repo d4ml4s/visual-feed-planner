@@ -52,6 +52,11 @@
     "Kutuya eklendi": "Added to a tile",
     // ---- Feature 9: reel cover = a frame of the video ----
     "Kapak seç": "Choose cover",
+    "Video açılıyor…": "Opening the video…",
+    "Video indiriliyor… (bütün dosya, biraz sürebilir)": "Downloading the video… (the whole file, may take a moment)",
+    "Video yüklenemedi: Drive oturumu kapandı.": "Couldn't load the video: the Drive sign-in ran out.",
+    "Bu video bu tarayıcıda açılamıyor (iPhone .MOV / HEVC olabilir). Safari ya da Edge ile dene.": "This browser can't open this video (it may be an iPhone .MOV / HEVC). Try Safari or Edge.",
+    "Video yüklenemedi: {e}": "Couldn't load the video: {e}",
     "Video yükleniyor…": "Loading the video…",
     "Kapak karesi": "Cover frame",
     "0,1 sn geri": "0.1 s back",

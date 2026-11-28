@@ -336,12 +336,7 @@
       v.controls = true; v.muted = true; v.playsInline = true; v.autoplay = true; v.loop = true;
       if (driveVideo) {
         Drive.picture(t.images[0].driveId, t.images[0].mime, 1600, t.images[0].cover).then(function (u) { v.poster = u; }, function () {});
-        if (Drive.isSignedIn()) {
-          Drive.fileUrl(t.images[0].driveId).then(function (u) {
-            if (viewer.hidden) { URL.revokeObjectURL(u); return; }
-            v.src = u; v.dataset.blob = u;
-          }, function () {});
-        }
+        loadReel(v, t.images[0]);
       } else v.src = t.video;
       wrap.appendChild(v);
       var cap = el('div', 'vcount', reelCaption(t));
@@ -601,7 +596,7 @@
     if (!vid) return;
     var v = vbody.querySelector('.vvideo video'), t = findTile(vid);
     if (!v || !t) return;
-    if (!vpicking && !Drive.isSignedIn()) { toast(tr("Kapak seçmek için önce Drive'a bağlan.")); return; }
+    // Not signed in (or the sign-in ran out): the panel still opens and offers "Drive'a tekrar bağlan".
     vpicking = !vpicking;
     var old = vbody.querySelector('.vcoverp');
     if (old) old.remove();
@@ -614,10 +609,29 @@
     (vpicking && first ? first : vpick).focus();
   });
 
+  // Downloads a reel's video into the large view. Failures are kept on the element (data-err) and
+  // announced with a 'reelfail' event, so the "Kapak seç" panel can say what went wrong.
+  function loadReel(v, im) {
+    if (v.dataset.blob || v.dataset.loading) return;
+    if (!Drive.isSignedIn()) { v.dataset.err = 'signin'; v.dispatchEvent(new Event('reelfail')); return; }
+    v.dataset.loading = '1';
+    delete v.dataset.err;
+    Drive.fileUrl(im.driveId).then(function (u) {
+      delete v.dataset.loading;
+      if (viewer.hidden || !v.isConnected) { URL.revokeObjectURL(u); return; }
+      v.addEventListener('error', function () { v.dataset.err = 'decode'; v.dispatchEvent(new Event('reelfail')); }, { once: true });
+      v.src = u; v.dataset.blob = u;
+    }, function (e) {
+      delete v.dataset.loading;
+      v.dataset.err = e && e.status === 401 ? 'signin' : (e && e.message) || '?';
+      v.dispatchEvent(new Event('reelfail'));
+    });
+  }
+
   function coverPanel(t, v) {
     var id = t.id;
     var box = el('div', 'vsortp vcoverp');
-    var label = el('div', 'vcount vctime', tr('Video yükleniyor…'));
+    var label = el('div', 'vcount vctime', v.dataset.blob ? tr('Video açılıyor…') : tr('Video indiriliyor… (bütün dosya, biraz sürebilir)'));
     var slider = el('input', 'vslider');
     slider.type = 'range'; slider.min = '0'; slider.max = '0'; slider.step = '0.1'; slider.value = '0'; slider.disabled = true;
     slider.setAttribute('aria-label', tr('Kapak karesi'));
@@ -662,6 +676,33 @@
     v.addEventListener('seeked', upd);
     if (v.readyState >= 1) ready();
     slider.addEventListener('input', function () { v.pause(); v.currentTime = +slider.value; });
+
+    // Say why nothing can be chosen, instead of waiting silently.
+    var retry = el('button', 'vtool vretry', tr("Drive'a tekrar bağlan"));
+    retry.type = 'button';
+    retry.hidden = true;
+    tools.appendChild(retry);
+    var problem = function () {
+      var e = v.dataset.err;
+      if (!e) return;
+      if (e === 'signin') { label.textContent = tr('Video yüklenemedi: Drive oturumu kapandı.'); retry.hidden = false; }
+      else if (e === 'decode') label.textContent = tr('Bu video bu tarayıcıda açılamıyor (iPhone .MOV / HEVC olabilir). Safari ya da Edge ile dene.');
+      else label.textContent = tr('Video yüklenemedi: {e}', { e: e });
+      label.classList.add('bad');
+    };
+    v.addEventListener('reelfail', problem);
+    retry.addEventListener('click', function () {
+      retry.disabled = true;
+      Drive.signIn().then(function () {
+        retry.hidden = true; retry.disabled = false;
+        label.classList.remove('bad');
+        label.textContent = tr('Video indiriliyor… (bütün dosya, biraz sürebilir)');
+        var x = findTile(id);
+        if (x) loadReel(v, x.images[0]);
+      }, function (e) { retry.disabled = false; label.textContent = e.message; });
+    });
+    if (v.dataset.err) problem();
+    else loadReel(v, t.images[0]);          // e.g. the large view was opened before signing in
     return box;
   }
 
