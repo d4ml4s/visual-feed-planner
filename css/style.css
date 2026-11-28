@@ -199,7 +199,7 @@ body.mode-edit .tile.armed { outline: 2px solid var(--fg); outline-offset: -2px;
 .lsec:first-child { border-top: 0; padding-top: 0; }
 .lmore { grid-column: 1 / -1; font: inherit; font-size: 13px; font-weight: 600; padding: 8px; margin: 2px 0 6px; border: 1.5px solid var(--line); border-radius: 8px; background: var(--soft); cursor: pointer; }
 .lthumb.tall { aspect-ratio: 9 / 16; }
-.lthumb { all: unset; display: block; isolation: isolate; align-self: start; position: relative; aspect-ratio: 4 / 5; background: var(--soft); cursor: grab; overflow: hidden; }
+.lthumb { all: unset; -webkit-user-drag: element; display: block; isolation: isolate; align-self: start; position: relative; aspect-ratio: 4 / 5; background: var(--soft); cursor: grab; overflow: hidden; }
 /* the picture is laid over the box, so a tall or large file can never stretch the box or overlap others */
 .lthumb img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; display: block; }
 .lthumb:focus-visible { outline: 3px solid var(--pink); outline-offset: -3px; }
@@ -317,3 +317,21 @@ body.picking .wrap { padding-bottom: 90px; }
 #bk-drive { display: flex; flex-direction: column; gap: 4px; align-items: flex-start; }
 #bk-save { margin: 6px 0 2px; }
 .lang { min-width: 48px; padding-inline: 12px; }
+
+/* Feature 8.1: search in the Kütüphane (all folders) */
+.lsearch { position: relative; flex: none; }
+.lsearch input { font: inherit; font-size: 16px; width: 100%; box-sizing: border-box; padding: 9px 38px 9px 14px; border: 1.5px solid var(--line); border-radius: 999px; background: var(--soft); color: var(--fg); -webkit-appearance: none; appearance: none; }
+.lsearch input::-webkit-search-cancel-button { display: none; }
+.lsearch input:focus { outline: none; border-color: var(--fg); background: var(--bg); }
+.lsearch-x { all: unset; position: absolute; right: 4px; top: 50%; width: 32px; height: 32px; margin-top: -16px; border-radius: 50%; display: flex; align-items: center; justify-content: center; cursor: pointer; font-size: 14px; color: var(--muted); }
+.lsearch-x:hover { background: var(--line); color: var(--fg); }
+.lsearch-x:focus-visible { outline: 3px solid var(--pink); }
+.lib.searching .lchip.on { background: var(--bg); color: var(--fg); }
+
+/* Feature 8.2: "+ Ekle" on a full tile (hover on the computer, the tapped tile in Düzenle on the phone) */
+.more { all: unset; position: absolute; left: 5px; bottom: 5px; z-index: 2; box-sizing: border-box; height: 24px; padding: 0 9px; border-radius: 999px; background: var(--bg); color: var(--fg); font-size: 11.5px; font-weight: 700; line-height: 24px; white-space: nowrap; cursor: pointer; box-shadow: 0 0 0 1.5px var(--fg), 0 1px 5px rgba(0,0,0,.25); opacity: 0; pointer-events: none; transition: opacity .12s; }
+.more:focus-visible { opacity: 1; pointer-events: auto; outline: 3px solid var(--pink); }
+@media (hover: hover) { .tile:hover .more { opacity: 1; pointer-events: auto; } .more:hover { background: var(--fg); color: var(--bg); } }
+body.mode-edit .tile.armed .more { opacity: 1; pointer-events: auto; }
+@media (hover: none) { .more { height: 28px; line-height: 28px; padding: 0 11px; } }
+.vtool.vadd { border-color: #fff; }

@@ -181,6 +181,7 @@
     tile.setAttribute('role', 'button');
     tile.tabIndex = 0;
     tile.appendChild(delBtn(tile.classList.contains('empty')));
+    if (!tile.classList.contains('empty')) tile.appendChild(moreBtn());      // 8.2
     tile.appendChild(addBtn('l', tr('Soluna boş kutu ekle')));
     tile.appendChild(addBtn('r', tr('Sağına boş kutu ekle')));
     if (tile.classList.contains('empty')) {
@@ -458,6 +459,12 @@
     tool('vright', '›', tr('Sağa taşı'), function (i) { var x = findTile(vid); if (x && i < x.images.length - 1) moveSlide(i, i + 1); });
     tool('vcover', tr('Kapak yap'), null, function (i) { if (i > 0) moveSlide(i, 0, true); });
     tool('vremove', tr('Çıkar'), null, removeSlide);
+    // 8.2: add more files from the Kütüphane (the large view closes, the Kütüphane opens for this tile)
+    tool('vadd', tr('+ Ekle'), tr('Bu kutuya görsel ya da video ekle'), function () {
+      var id = vid;
+      close();
+      if (window.Library) Library.open(id, true);
+    });
     box.appendChild(tools);
 
     // tap / click a thumbnail → show that image
@@ -757,6 +764,47 @@
     return true;
   }
 
+  // ---- Feature 8.2: add more files to a tile that already has content (at the end, in the order chosen) ----
+  var MAXSLIDES = 20;                       // Instagram's carousel limit
+  function append(id, items) {
+    var t = findTile(id);
+    if (!t || !items.length) return false;
+    if (isBlank(t)) return fill(id, items);
+    var have = {};
+    t.images.forEach(function (im) { if (im.driveId) have[im.driveId] = true; });
+    var add = items.filter(function (it) { return !have[it.id]; });
+    if (!add.length) { toast(tr('Bu dosyalar zaten kutuda.')); return false; }
+    var room = MAXSLIDES - t.images.length;
+    if (room <= 0) { toast(tr('Bir kutuda en fazla {n} dosya olabilir.', { n: MAXSLIDES })); return false; }
+    var skipped = items.length - add.length, cut = Math.max(0, add.length - room);
+    add = add.slice(0, room);
+    var before = { images: t.images, kind: t.kind };
+    t.images = t.images.concat(add.map(function (it) { return { driveId: it.id, name: it.name, mime: it.mime }; }));
+    t.kind = 'carousel';
+    if (!persist('Kutuya eklendi')) { t.images = before.images; t.kind = before.kind; return false; }
+    render();
+    flash(id);
+    var msg = tr('{n} dosya eklendi; artık {m} görselli carousel.', { n: add.length, m: t.images.length });
+    if (skipped) msg += ' ' + tr('{n} zaten vardı.', { n: skipped });
+    if (cut) msg += ' ' + tr('{n} sığmadı (en fazla {m}).', { n: cut, m: MAXSLIDES });
+    toast(msg, tr('Geri al'), function () {
+      var x = findTile(id);
+      if (!x) return;
+      x.images = before.images;
+      x.kind = before.kind;
+      if (persist('Geri alındı')) { render(); flash(id); }
+    }, 7000);
+    return true;
+  }
+
+  function moreBtn() {
+    var b = el('button', 'more', tr('+ Ekle'));
+    b.type = 'button';
+    b.setAttribute('aria-label', tr('Bu kutuya görsel ya da video ekle'));
+    b.title = tr('Bu kutuya görsel ya da video ekle');
+    return b;
+  }
+
   function tileLabel(id) {
     var t = findTile(id);
     var d = t && parse(t.date);
@@ -919,11 +967,13 @@
     if (add) { e.stopPropagation(); askDate(add.closest('.tile').dataset.id, add.dataset.side); return; }
     var del = e.target.closest('.del');
     if (del) { e.stopPropagation(); removeTile(del.closest('.tile').dataset.id); return; }
+    var more = e.target.closest('.more');
+    if (more) { e.stopPropagation(); if (window.Library) Library.open(more.closest('.tile').dataset.id, true); return; }
     var node = e.target.closest('.tile');
     if (node) activate(node, e);
   });
   $('feed').addEventListener('keydown', function (e) {
-    if (e.target.closest('.add, .del, .addend')) return;
+    if (e.target.closest('.add, .del, .more, .addend')) return;
     var node = e.target.closest('.tile');
     if (node && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); open(node); }
   });
@@ -938,9 +988,20 @@
     var node = e.target.closest('.tile');
     clearDrag();
     if (!node) return;
-    if (node.classList.contains('empty')) { e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; node.classList.add('over'); }
-    else { e.dataTransfer.dropEffect = 'none'; node.classList.add('refuse'); }
+    // 8.2: a full tile only takes files when "+ Ekle" made it the Kütüphane's target
+    if (node.classList.contains('empty') || addTarget(node)) { e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; node.classList.add('over'); }
+    else {
+      e.dataTransfer.dropEffect = 'none';
+      node.classList.add('refuse');
+      if (refusedId !== node.dataset.id) {       // once per tile: how to add to a full tile
+        refusedId = node.dataset.id;
+        toast(tr('Bu kutu dolu.') + ' ' + tr("Eklemek için kutudaki \"+ Ekle\"ye bas."), null, null, 3500);
+      }
+    }
   });
+  var refusedId = null;
+  document.addEventListener('dragend', function () { refusedId = null; });
+  function addTarget(node) { return !!(window.Library && Library.addingTo && Library.addingTo() === node.dataset.id); }
   $('feed').addEventListener('dragleave', function (e) {
     var node = e.target.closest('.tile');
     if (node && !node.contains(e.relatedTarget)) node.classList.remove('over', 'refuse');
@@ -950,10 +1011,11 @@
     e.preventDefault();
     clearDrag();
     var node = e.target.closest('.tile');
-    if (!node || !node.classList.contains('empty')) { toast('Bu kutu dolu.'); return; }
+    var adding = node && addTarget(node);
+    if (!node || (!node.classList.contains('empty') && !adding)) { toast(tr('Bu kutu dolu.') + ' ' + tr("Eklemek için kutudaki \"+ Ekle\"ye bas.")); return; }
     var items = [];
     try { items = JSON.parse(e.dataTransfer.getData(DT)); } catch (err) { return; }
-    if (fill(node.dataset.id, items) && window.Library) Library.clearSelection();
+    if ((adding ? append : fill)(node.dataset.id, items) && window.Library) Library.placed();
   });
   document.addEventListener('dragend', clearDrag);
 
@@ -1060,7 +1122,7 @@
   $('feed').addEventListener('touchstart', function (e) {
     cancelHold();
     if (!touch || mode !== 'edit' || pick || e.touches.length > 1 || gest.busy) return;
-    if (e.target.closest('.add, .del')) return;
+    if (e.target.closest('.add, .del, .more')) return;
     var node = e.target.closest('.tile[data-id]');
     if (!node) return;
     hold = { node: node, id: node.dataset.id };
@@ -1198,7 +1260,8 @@
   }
 
   window.Planner = {
-    fill: fill, tileLabel: tileLabel, DT: DT, toast: toast,
+    fill: fill, append: append, tileLabel: tileLabel, DT: DT, toast: toast,
+    canAdd: function (id) { var t = findTile(id); return !!t && !t.archived && !isBlank(t); },
     isEmpty: function (id) { var t = findTile(id); return !!t && isBlank(t); },
     plan: function () { return plan; },
     replace: replace,

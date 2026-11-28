@@ -34,6 +34,22 @@
     "Sıra değişti: {n}. görsel.": "Order changed: now image {n}.",
     "Görsel çıkarıldı; artık tek gönderi.": "Image removed; it's a single post now.",
     "Görsel carousel'den çıkarıldı.": "Image removed from the carousel.",
+    // ---- Feature 8: library search + add to a full tile ----
+    "Ara: ör. bileklik": "Search: e.g. bracelet",
+    "Kütüphanede ara (tüm klasörler)": "Search the library (all folders)",
+    "Aramayı temizle": "Clear the search",
+    "Tüm klasörlerde aranıyor…": "Searching all folders…",
+    "\"{q}\" için sonuç yok.": "No results for \"{q}\".",
+    "+ Ekle": "+ Add",
+    "Bu kutuya görsel ya da video ekle": "Add images or videos to this tile",
+    "Eklenecek kutu: {d}": "Adding to: {d}",
+    "Bu dosyalar zaten kutuda.": "These files are already in the tile.",
+    "Bir kutuda en fazla {n} dosya olabilir.": "A tile can hold at most {n} files.",
+    "{n} dosya eklendi; artık {m} görselli carousel.": "{n} added; now a carousel of {m}.",
+    "{n} zaten vardı.": "{n} were already there.",
+    "{n} sığmadı (en fazla {m}).": "{n} didn't fit (max {m}).",
+    "Eklemek için kutudaki \"+ Ekle\"ye bas.": "To add more, press \"+ Add\" on the tile.",
+    "Kutuya eklendi": "Added to a tile",
     "Kütüphane": "Library",
     "Boyut": "Size",
     "Tümü": "All",
@@ -275,6 +291,7 @@
     document.documentElement.lang = lang;
     root.querySelectorAll('[data-t]').forEach(function (n) { n.textContent = t(n.getAttribute('data-t')); });
     root.querySelectorAll('[data-ta]').forEach(function (n) { n.setAttribute('aria-label', t(n.getAttribute('data-ta'))); });
+    root.querySelectorAll('[data-tp]').forEach(function (n) { n.setAttribute('placeholder', t(n.getAttribute('data-tp'))); });   // Feature 8.1
     var meta = document.querySelector('meta[name="description"]');
     if (meta) meta.setAttribute('content', t(meta.getAttribute('data-t-content') || meta.getAttribute('content')));
     var sw = document.getElementById('lang');
