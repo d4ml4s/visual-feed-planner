@@ -211,27 +211,46 @@
     return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
   }
 
+  function clock(s) {                      // 3.2 → "0:03.2"
+    s = Math.max(0, Math.round(s * 10) / 10);
+    var m = Math.floor(s / 60), r = s - m * 60;
+    return m + ':' + (r < 10 ? '0' : '') + r.toFixed(1);
+  }
+
   function exportExcel() {
     var btn = $('bk-export');
     btn.disabled = true;
     loadXLSX().then(function (X) {
       var plan = Planner.plan();
-      var rows = [['Sıra', 'Tarih', 'Gün', 'Hafta', 'Tür', 'Başlık', 'Dosyalar', 'Durum'].map(function (h) { return tr(h); })];
+      var rows = [['Sıra', 'Tarih', 'Gün', 'Hafta', 'Tür', 'Başlık', 'Dosyalar', 'Durum', 'Reel kapağı (saniye)', 'Reel kapağı']
+        .map(function (h) { return tr(h); })];
       var n = 0;
       plan.tiles.forEach(function (t) {
+        // Feature 9: a reel's cover is a second of its video (no picture file); written as a number and in words
+        var im = (t.images || [])[0], cover = t.kind === 'reel' && im && im.cover != null ? im.cover : '';
         rows.push([t.archived ? '' : ++n, t.date || '', Planner.dayName(t.date), Planner.weekName(t.id), Planner.kindName(t),
-          t.title || t.label || '', (t.images || []).map(function (im) { return im.name || ''; }).join(' | '), t.archived ? tr('Arşiv') : '']);
+          t.title || t.label || '', (t.images || []).map(function (im) { return im.name || ''; }).join(' | '), t.archived ? tr('Arşiv') : '',
+          cover, cover === '' ? '' : tr('{f} videosunun {c} karesi ({s} sn)', { f: im.name || '', c: clock(cover), s: cover })]);
       });
       var ws = X.utils.aoa_to_sheet(rows);
-      ws['!cols'] = [{ wch: 5 }, { wch: 11 }, { wch: 10 }, { wch: 7 }, { wch: 9 }, { wch: 40 }, { wch: 60 }, { wch: 7 }];
-      ws['!autofilter'] = { ref: 'A1:H' + rows.length };
+      ws['!cols'] = [{ wch: 5 }, { wch: 11 }, { wch: 10 }, { wch: 7 }, { wch: 9 }, { wch: 40 }, { wch: 60 }, { wch: 7 }, { wch: 12 }, { wch: 60 }];
+      ws['!autofilter'] = { ref: 'A1:J' + rows.length };
+      // A short guide for people and agents reading the file
+      var notes = [[tr('Bu dosya nasıl okunur')],
+        [tr('Plan sayfası: her satır bir gönderi (kutu), tarih sırasıyla. Dosyalar: Google Drive kütüphanesindeki dosya adları, carousel sırasıyla (" | " ile ayrılmış).')],
+        [tr('Reel kapağı (saniye): reelin kapağı olacak karenin zamanı, videonun başından saniye olarak (ör. 3.2 = 3,2. saniye). Kapak ayrı bir resim dosyası değildir; Instagram\'da "Kapağı düzenle" ekranında videodan bu kare seçilir.')],
+        [tr('Reel kapağı boşsa kapak seçilmemiştir (Instagram\'ın varsayılan karesi).')],
+        [tr('Yedek sayfası gizlidir: uygulamanın planı geri yüklemek için kullandığı tam kopya. Değiştirme.')]];
+      var wsNotes = X.utils.aoa_to_sheet(notes);
+      wsNotes['!cols'] = [{ wch: 120 }];
 
       var json = JSON.stringify(plan), copy = [[MARK, 1, new Date().toISOString(), 'Bu sayfayı değiştirme: planın tam kopyası.']];
       for (var i = 0; i < json.length; i += CHUNK) copy.push([json.slice(i, i + CHUNK)]);
       var wb = X.utils.book_new();
       X.utils.book_append_sheet(wb, ws, 'Plan');
       X.utils.book_append_sheet(wb, X.utils.aoa_to_sheet(copy), 'Yedek');
-      wb.Workbook = { Sheets: [{ Hidden: 0 }, { Hidden: 1 }] };
+      X.utils.book_append_sheet(wb, wsNotes, 'Açıklama');
+      wb.Workbook = { Sheets: [{ Hidden: 0 }, { Hidden: 1 }, { Hidden: 0 }] };
       X.writeFile(wb, 'feed-plan-' + today() + '.xlsx', { compression: true });
       Planner.toast(tr('Excel indirildi.'));
     }).catch(function (e) { Planner.toast(e.message, null, null, 5000); })
