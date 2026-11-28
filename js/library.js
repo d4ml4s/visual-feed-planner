@@ -9,7 +9,8 @@
   if (!btn || !window.Drive || !panel) return;
   var tr = I18N.t;                       // Feature 6
 
-  var state = { folders: null, folder: null, size: 'all', items: [], picked: [], target: null };
+  // append (8.2): the target is a full tile and "Yerleştir" adds to its end. query (8.1): search text.
+  var state = { folders: null, folder: null, size: 'all', items: [], picked: [], target: null, append: false, query: '', folderItems: [] };
 
   Drive.loadGis().catch(function (e) { say(e.message, true); });
   // Signed in (also restored after a refresh): the header button becomes "Kütüphane".
@@ -29,8 +30,12 @@
 
   // ---- open / close ----
   // Called from a click, so a sign-in popup is allowed here.
-  function open(targetId) {
-    state.target = targetId && window.Planner && Planner.isEmpty(targetId) ? targetId : state.target;
+  // open(id) = fill an empty tile; open(id, true) = add more to a full tile (8.2).
+  function open(targetId, append) {
+    if (targetId && window.Planner) {
+      if (append && Planner.canAdd(targetId)) { state.target = targetId; state.append = true; }
+      else if (Planner.isEmpty(targetId)) { state.target = targetId; state.append = false; }
+    }
     markTarget();
     if (Drive.isSignedIn()) return show();
     btn.disabled = true;
@@ -49,6 +54,7 @@
     panel.hidden = true;
     document.body.classList.remove('lib-open');
     state.target = null;
+    state.append = false;
     markTarget();
   }
 
@@ -57,7 +63,8 @@
     if (state.target) {
       var n = document.querySelector('.tile[data-id="' + state.target + '"]');
       if (n) n.classList.add('target');
-      target.textContent = tr('Hedef: {d}', { d: Planner.tileLabel(state.target) });
+      target.textContent = state.append ? tr('Eklenecek kutu: {d}', { d: Planner.tileLabel(state.target) })
+        : tr('Hedef: {d}', { d: Planner.tileLabel(state.target) });
     } else {
       target.textContent = matchMedia('(hover: none)').matches ? tr('Boş bir kutuya dokun') : tr('Boş bir kutuya sürükle');
     }
@@ -90,6 +97,8 @@
     grid.appendChild(el('p', 'lnote', tr('Dosyalar yükleniyor…')));
     Drive.media(id).then(function (items) {
       if (state.folder !== id) return;
+      state.folderItems = items;
+      if (state.query) return;              // a search is showing; the folder waits until it's cleared
       state.items = items;
       drawGrid();
     }, fail);
@@ -110,10 +119,10 @@
   var PAGE = 24;
   var shown = {};   // group → how many are shown
 
-  function drawGrid() {
+  function drawGrid(emptyText) {
     grid.textContent = '';
     var list = state.items.filter(inSize);
-    if (!list.length) { grid.appendChild(el('p', 'lnote', tr('Bu seçimde dosya yok.'))); return; }
+    if (!list.length) { grid.appendChild(el('p', 'lnote', emptyText || tr('Bu seçimde dosya yok.'))); return; }
     var groups = {}, order = [];
     list.forEach(function (it) {
       var g = it.path || '';
@@ -190,6 +199,7 @@
     } else I18N.text(count, 'Dosya seç');
     $('lclear').hidden = !n;
     place.disabled = !(n && state.target);
+    I18N.text(place, state.append ? 'Ekle' : 'Yerleştir');
   }
 
   function clearSelection() { state.picked = []; paintPicked(); }
@@ -201,14 +211,16 @@
 
   chips.addEventListener('click', function (e) {
     var c = e.target.closest('.lchip');
-    if (c) pickFolder(c.dataset.id);
+    if (!c) return;
+    if (state.query) { search.value = ''; state.query = ''; searchX.hidden = true; panel.classList.remove('searching'); }   // a folder chip ends the search
+    pickFolder(c.dataset.id);
   });
   sizes.addEventListener('click', function (e) {
     var b = e.target.closest('button');
     if (!b) return;
     state.size = b.dataset.size;
     Array.prototype.forEach.call(sizes.children, function (x) { x.classList.toggle('on', x === b); });
-    drawGrid();
+    drawGrid(state.query ? tr('"{q}" için sonuç yok.', { q: state.query }) : null);
   });
   grid.addEventListener('click', function (e) {
     var b = e.target.closest('.lthumb');
@@ -227,21 +239,78 @@
 
   place.addEventListener('click', function () {
     if (!state.target || !state.picked.length) return;
-    if (Planner.fill(state.target, state.picked)) {
-      clearSelection();
-      state.target = null;
-      markTarget();
+    if ((state.append ? Planner.append : Planner.fill)(state.target, state.picked)) {
+      placed();
       if (matchMedia('(max-width: 760px)').matches) close();
     }
   });
 
+  // After files went into a tile (button or drop): clear the picks and the target.
+  function placed() {
+    clearSelection();
+    state.target = null;
+    state.append = false;
+    markTarget();
+  }
+
+  // ---- 8.1 search: file names in ALL folders; not case- or Turkish-letter-sensitive; every word must match ----
+  var search = $('lsearch'), searchX = $('lsearch-x'), searchTimer = null, allItems = null;
+  function fold(s) {
+    return String(s || '').toLocaleLowerCase('tr')
+      .replace(/ç/g, 'c').replace(/ğ/g, 'g').replace(/ı/g, 'i').replace(/i̇/g, 'i')
+      .replace(/ö/g, 'o').replace(/ş/g, 's').replace(/ü/g, 'u')
+      .normalize('NFD').replace(/[̀-ͯ]/g, '');
+  }
+  function matches(it, words) {
+    var hay = fold((it.path ? it.path + '/' : '') + it.name);
+    return words.every(function (w) { return hay.indexOf(w) >= 0; });
+  }
+  // Every file of every folder, with the folder name in front of its path ("Reels", "Bileklik/9-16").
+  function loadAll() {
+    if (allItems) return Promise.resolve(allItems);
+    return Promise.all(state.folders.map(function (f) {
+      return Drive.media(f.id).then(function (items) {
+        return items.map(function (it) { return { id: it.id, name: it.name, mime: it.mime, path: f.name + (it.path ? '/' + it.path : '') }; });
+      });
+    })).then(function (lists) { allItems = [].concat.apply([], lists); return allItems; });
+  }
+  function runSearch() {
+    var words = fold(state.query).split(/\s+/).filter(Boolean);
+    searchX.hidden = !state.query;
+    panel.classList.toggle('searching', !!words.length);
+    if (!words.length) {                       // back to the chosen folder
+      state.items = state.folderItems;
+      if (state.folder) drawGrid();
+      return;
+    }
+    if (!state.folders) return;
+    if (!allItems) { grid.textContent = ''; grid.appendChild(el('p', 'lnote', tr('Tüm klasörlerde aranıyor…'))); }
+    var q = state.query;
+    loadAll().then(function (all) {
+      if (q !== state.query) return;            // the text changed meanwhile
+      state.items = all.filter(function (it) { return matches(it, words); });
+      shown = {};
+      drawGrid(tr('"{q}" için sonuç yok.', { q: state.query }));
+    }, fail);
+  }
+  search.addEventListener('input', function () {
+    state.query = search.value.trim();
+    clearTimeout(searchTimer);
+    searchTimer = setTimeout(runSearch, 200);
+  });
+  searchX.addEventListener('click', function () { search.value = ''; state.query = ''; runSearch(); search.focus(); });
+  search.addEventListener('keydown', function (e) { if (e.key === 'Escape' && search.value) { e.stopPropagation(); searchX.click(); } });
+
   document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && !panel.hidden && $('ask').hidden) close(); });
 
-  window.Library = { open: open, clearSelection: clearSelection };
+  window.Library = {
+    open: open, clearSelection: clearSelection, placed: placed,
+    addingTo: function () { return !panel.hidden && state.append ? state.target : null; }      // 8.2
+  };
   // Feature 6: another language → redraw the open panel's own texts
   document.addEventListener('i18n:change', function () {
     markTarget();
     updateFoot();
-    if (!panel.hidden && state.items && state.items.length) drawGrid();
+    if (!panel.hidden && state.items && state.items.length) drawGrid(state.query ? tr('"{q}" için sonuç yok.', { q: state.query }) : null);
   });
 })();
