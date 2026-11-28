@@ -295,8 +295,13 @@
     });
   }
 
-  function download(id, mime, size) {
+  function download(id, mime, size, t) {
     var isImage = /^image\//.test(mime || 'image/');
+    if (t != null && !isImage) {                     // Feature 9: a reel cover at second t
+      return getBlob(API + '/' + id + '?alt=media&supportsAllDrives=true')
+        .then(function (b) { return frameOf(b, t); })
+        .then(function (b) { return shrink(b, size); });
+    }
     var viaPreview = thumbLink(id).then(function (link) {
       if (!link) throw new Error('no preview');
       return getBlob(link.replace(/=s\d+(-c)?$/, '') + '=s' + size);
@@ -332,14 +337,17 @@
     }
     return { list: out, next: pos };
   }
-  function frameOf(blob) {
+  function frameOf(blob, at) {
     return new Promise(function (res, rej) {
       var v = document.createElement('video'), u = URL.createObjectURL(blob), done = false;
       function end(err, b) { if (done) return; done = true; clearTimeout(timer); URL.revokeObjectURL(u); v.removeAttribute('src'); v.load(); err ? rej(err) : res(b); }
       var timer = setTimeout(function () { end(new Error('video timeout')); }, 15000);
       v.muted = true; v.playsInline = true; v.preload = 'auto';
       v.onerror = function () { end(new Error('video decode')); };
-      v.onloadeddata = function () { v.currentTime = Math.min(0.1, (v.duration || 1) / 2); };
+      v.onloadeddata = function () {
+        var d = v.duration || 1;
+        v.currentTime = at != null ? Math.max(0, Math.min(at, d - 0.05)) : Math.min(0.1, d / 2);
+      };
       v.onseeked = function () {
         try {
           var c = document.createElement('canvas');
@@ -379,7 +387,7 @@
     while (running < 6 && queue.length) {
       var job = queue.shift();
       running++;
-      download(job.id, job.mime, job.size).then(function (b) {
+      download(job.id, job.mime, job.size, job.t).then(function (b) {
         idbPut(this.key, b);
         urls[this.key] = URL.createObjectURL(b);
         this.ok(urls[this.key]);
@@ -388,14 +396,16 @@
   }
 
   // Object URL of a picture: from this visit, from the browser's memory, or loaded from Drive.
-  function picture(id, mime, size) {
-    var key = id + '@' + bucket(size);
+  // t (Feature 9): a reel's cover second; that frame is a picture of its own in the browser's memory.
+  function keyOf(id, size, t) { return id + (t != null ? '@t' + t : '') + '@' + bucket(size); }
+  function picture(id, mime, size, t) {
+    var key = keyOf(id, size, t);
     if (urls[key]) return Promise.resolve(urls[key]);
     if (pending[key]) return pending[key];
     pending[key] = idbGet(key).then(function (b) {
       if (b) { urls[key] = URL.createObjectURL(b); return urls[key]; }
       if (!token) throw new Error('signin');
-      return new Promise(function (ok, no) { queue.push({ id: id, mime: mime, size: bucket(size), key: key, ok: ok, no: no }); pump(); });
+      return new Promise(function (ok, no) { queue.push({ id: id, mime: mime, size: bucket(size), t: t, key: key, ok: ok, no: no }); pump(); });
     });
     pending[key].catch(function () {}).then(function () { delete pending[key]; });
     return pending[key];
@@ -407,12 +417,12 @@
     var j = jobs.get(img);
     if (!j) return;
     jobs.delete(img);
-    picture(j.id, j.mime, j.size).then(function (u) { img.src = u; }, j.onFail);
+    picture(j.id, j.mime, j.size, j.t).then(function (u) { img.src = u; }, j.onFail);
   }
-  function paint(img, id, mime, size, onFail) {
-    var key = id + '@' + bucket(size);
+  function paint(img, id, mime, size, onFail, t) {
+    var key = keyOf(id, size, t);
     if (urls[key]) { img.src = urls[key]; return; }
-    jobs.set(img, { id: id, mime: mime, size: size, onFail: onFail || function () {} });
+    jobs.set(img, { id: id, mime: mime, size: size, t: t, onFail: onFail || function () {} });
     if (!('IntersectionObserver' in window)) { start(img); return; }
     if (!watch) {
       watch = new IntersectionObserver(function (entries) {
@@ -422,7 +432,22 @@
     watch.observe(img);
   }
 
+  // Feature 9: the frame just chosen in the large view goes straight into the browser's picture memory
+  // (both sizes), so the grid shows it at once. Nothing is uploaded to Drive.
+  function keepCover(id, t, blob) {
+    return Promise.all([600, 1600].map(function (size) {
+      return shrink(blob, size).then(function (b) {
+        var k = keyOf(id, size, t);
+        idbPut(k, b);
+        if (urls[k]) URL.revokeObjectURL(urls[k]);
+        urls[k] = URL.createObjectURL(b);
+        return urls[k];
+      });
+    }));
+  }
+
   window.Drive = {
+    keepCover: keepCover,
     loadGis: loadGis,
     signIn: signIn,
     isSignedIn: function () { return !!token; },

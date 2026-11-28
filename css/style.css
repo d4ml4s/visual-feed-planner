@@ -338,3 +338,12 @@ body.mode-edit .tile.armed .more { opacity: 1; pointer-events: auto; }
 /* The large view's notice sits near the top, also when the Kütüphane is open behind it (the Kütüphane
    moves notices to the bottom; both together stretched the notice over the screen). Last in the file on purpose. */
 body.viewing .toast, body.viewing.lib-open .toast { top: calc(64px + env(safe-area-inset-top, 0px)); bottom: auto; left: 50%; }
+
+/* Feature 9: "Kapak seç" — pick a reel's cover frame */
+.viewer.picking .vvideo video { height: min(calc(100vh - 330px), 700px); }
+.vcoverp { width: 100%; max-width: 560px; margin: 0 auto; box-sizing: border-box; }
+.vctime { padding: 4px 0 0; }
+.vslider { width: 100%; accent-color: var(--pink); height: 28px; cursor: pointer; }
+.vslider:disabled { opacity: .4; cursor: default; }
+.vtool.vuse { background: #fff; color: #000; }
+@media (hover: hover) { .vtool.vuse:not(:disabled):hover { background: #e6e6e6; } }

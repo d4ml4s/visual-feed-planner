@@ -115,7 +115,7 @@
     var i = el('img');
     i.alt = '';
     i.decoding = 'async';
-    Drive.paint(i, im.driveId, im.mime, size, function () { if (i.parentNode) i.replaceWith(el('span', 'miss', title || tr('Görsel yok'))); });
+    Drive.paint(i, im.driveId, im.mime, size, function () { if (i.parentNode) i.replaceWith(el('span', 'miss', title || tr('Görsel yok'))); }, im.cover);
     return i;
   }
 
@@ -305,12 +305,12 @@
   // ---------- large viewer ----------
   var viewer = $('viewer'), vbody = $('vbody'), vtitle = $('vtitle');
 
-  var vid = null, vsorting = false, vstrip = null;   // Feature 7: the tile shown, the "Sırala" panel, its strip
+  var vid = null, vsorting = false, vstrip = null, vpicking = false;   // vpicking: Feature 9 "Kapak seç" panel   // Feature 7: the tile shown, the "Sırala" panel, its strip
 
   function open(node) {
     var small = node.querySelector('.strip');
     var start = small ? Math.round(small.scrollLeft / (small.clientWidth || 1)) : 0;
-    vsorting = false;
+    vsorting = false; vpicking = false;
     if (show(node.dataset.id, start)) $('vclose').focus();
   }
 
@@ -335,7 +335,7 @@
       var v = el('video');
       v.controls = true; v.muted = true; v.playsInline = true; v.autoplay = true; v.loop = true;
       if (driveVideo) {
-        Drive.picture(t.images[0].driveId, t.images[0].mime, 1600).then(function (u) { v.poster = u; }, function () {});
+        Drive.picture(t.images[0].driveId, t.images[0].mime, 1600, t.images[0].cover).then(function (u) { v.poster = u; }, function () {});
         if (Drive.isSignedIn()) {
           Drive.fileUrl(t.images[0].driveId).then(function (u) {
             if (viewer.hidden) { URL.revokeObjectURL(u); return; }
@@ -344,9 +344,10 @@
         }
       } else v.src = t.video;
       wrap.appendChild(v);
-      var cap = el('div', 'vcount', t.images[0].name || '');
+      var cap = el('div', 'vcount', reelCaption(t));
       vbody.appendChild(wrap);
       vbody.appendChild(cap);
+      if (driveVideo && vpicking) { v.autoplay = false; v.controls = false; v.loop = false; vbody.appendChild(coverPanel(t, v)); }
     } else {
       var strip = el('div', 'vstrip');
       t.images.forEach(function (im) {
@@ -388,6 +389,12 @@
       upd();
     }
     if (t.kind !== 'carousel') vsorting = false;
+    var reelVideo = t.kind === 'reel' && t.images[0].driveId && isVideo(t.images[0]);
+    if (!reelVideo) vpicking = false;
+    vpick.hidden = !reelVideo;                                   // Feature 9
+    I18N.text(vpick, vpicking ? 'Bitti' : 'Kapak seç');
+    vpick.setAttribute('aria-pressed', vpicking ? 'true' : 'false');
+    viewer.classList.toggle('picking', vpicking);
     vsort.hidden = t.kind !== 'carousel';
     I18N.text(vsort, vsorting ? 'Bitti' : 'Sırala');
     vsort.setAttribute('aria-pressed', vsorting ? 'true' : 'false');
@@ -406,8 +413,8 @@
     viewer.hidden = true;
     stopVideos();
     vbody.textContent = '';
-    vid = null; vstrip = null; vsorting = false;
-    viewer.classList.remove('sorting');
+    vid = null; vstrip = null; vsorting = false; vpicking = false;
+    viewer.classList.remove('sorting', 'picking');
     document.body.style.overflow = '';
     document.body.classList.remove('viewing');
   }
@@ -572,6 +579,144 @@
     setImages(t, images, 'Görsel çıkarıldı',
       images.length === 1 ? tr('Görsel çıkarıldı; artık tek gönderi.') : tr("Görsel carousel'den çıkarıldı."),
       Math.min(i, images.length - 1));
+  }
+
+  // =====================================================================
+  // Feature 9: a reel's cover = one frame of its video. Only the second is saved (images[0].cover,
+  // e.g. 3.2); no picture is uploaded anywhere. The chosen frame is kept in the browser's picture memory;
+  // another device makes the same frame itself from the video the first time it needs it.
+  // =====================================================================
+  var vpick = $('vpick');
+  function clock(s) {
+    s = Math.max(0, Math.round((s || 0) * 10) / 10);
+    var m = Math.floor(s / 60), r = s - m * 60;
+    return m + ':' + (r < 10 ? '0' : '') + r.toFixed(1);
+  }
+  function reelCaption(t) {
+    var im = t.images[0];
+    return (im.name || '') + (im.cover != null ? ' · ' + tr('kapak {t}', { t: clock(im.cover) }) : '');
+  }
+
+  vpick.addEventListener('click', function () {
+    if (!vid) return;
+    var v = vbody.querySelector('.vvideo video'), t = findTile(vid);
+    if (!v || !t) return;
+    if (!vpicking && !Drive.isSignedIn()) { toast(tr("Kapak seçmek için önce Drive'a bağlan.")); return; }
+    vpicking = !vpicking;
+    var old = vbody.querySelector('.vcoverp');
+    if (old) old.remove();
+    if (vpicking) { v.controls = false; v.loop = false; v.pause(); vbody.appendChild(coverPanel(t, v)); }
+    else { v.controls = true; v.loop = true; }
+    I18N.text(vpick, vpicking ? 'Bitti' : 'Kapak seç');
+    vpick.setAttribute('aria-pressed', vpicking ? 'true' : 'false');
+    viewer.classList.toggle('picking', vpicking);
+    var first = vbody.querySelector('.vslider');
+    (vpicking && first ? first : vpick).focus();
+  });
+
+  function coverPanel(t, v) {
+    var id = t.id;
+    var box = el('div', 'vsortp vcoverp');
+    var label = el('div', 'vcount vctime', tr('Video yükleniyor…'));
+    var slider = el('input', 'vslider');
+    slider.type = 'range'; slider.min = '0'; slider.max = '0'; slider.step = '0.1'; slider.value = '0'; slider.disabled = true;
+    slider.setAttribute('aria-label', tr('Kapak karesi'));
+    box.appendChild(label);
+    box.appendChild(slider);
+    var tools = el('div', 'vtools');
+    var mk = function (cls, text, aria, fn) {
+      var b = el('button', 'vtool ' + cls, text);
+      b.type = 'button';
+      if (aria) { b.setAttribute('aria-label', aria); b.title = aria; }
+      b.addEventListener('click', fn);
+      tools.appendChild(b);
+      return b;
+    };
+    var step = function (d) {
+      if (!v.duration) return;
+      v.pause();
+      v.currentTime = Math.max(0, Math.min(v.duration - 0.05, Math.round((v.currentTime + d) * 10) / 10));
+    };
+    var back = mk('vleft', '‹', tr('0,1 sn geri'), function () { step(-0.1); });
+    var fwd = mk('vright', '›', tr('0,1 sn ileri'), function () { step(0.1); });
+    var use = mk('vuse', tr('Bu kare kapak olsun'), null, function () { chooseCover(id, v, use); });
+    [back, fwd, use].forEach(function (b) { b.disabled = true; });
+    box.appendChild(tools);
+    var cover = function () { var x = findTile(id); return x && x.images[0] ? x.images[0].cover : null; };
+    var upd = function () {
+      var c = cover();
+      label.textContent = tr('Kare {a} / {b}', { a: clock(v.currentTime), b: clock(v.duration || 0) })
+        + ' · ' + (c != null ? tr('şimdiki kapak {t}', { t: clock(c) }) : tr('şimdiki kapak: ilk kare'));
+      if (document.activeElement !== slider) slider.value = String(v.currentTime);
+    };
+    var ready = function () {
+      if (!v.duration || !isFinite(v.duration)) return;
+      slider.max = String(Math.max(0, v.duration - 0.05));
+      [slider, back, fwd, use].forEach(function (b) { b.disabled = false; });
+      var c = cover(), at = c != null ? c : 0;
+      if (Math.abs(v.currentTime - at) > 0.05) v.currentTime = at;     // start at the current cover (first frame if none)
+      upd();
+    };
+    v.addEventListener('loadedmetadata', ready);
+    v.addEventListener('timeupdate', upd);
+    v.addEventListener('seeked', upd);
+    if (v.readyState >= 1) ready();
+    slider.addEventListener('input', function () { v.pause(); v.currentTime = +slider.value; });
+    return box;
+  }
+
+  // Copies the frame on screen, keeps it as the cover picture in this browser, saves the second.
+  function chooseCover(id, v, btn) {
+    var x = findTile(id);
+    if (!x || !x.images[0]) return;
+    var t = Math.round(v.currentTime * 10) / 10;
+    var fail = function () { btn.disabled = false; toast(tr('Kare alınamadı. Tekrar dene.')); };
+    var grab = function () {
+      try {
+        var c = document.createElement('canvas');
+        c.width = v.videoWidth; c.height = v.videoHeight;
+        c.getContext('2d').drawImage(v, 0, 0);
+        c.toBlob(function (b) {
+          if (!b) return fail();
+          Drive.keepCover(x.images[0].driveId, t, b).then(function () { btn.disabled = false; setCover(id, t); }, fail);
+        }, 'image/jpeg', 0.9);
+      } catch (e) { fail(); }
+    };
+    if (!v.videoWidth) return fail();
+    btn.disabled = true;
+    v.pause();
+    if (Math.abs(v.currentTime - t) > 0.02) { v.addEventListener('seeked', grab, { once: true }); v.currentTime = t; }
+    else grab();
+  }
+
+  function setCover(id, t) {
+    var x = findTile(id);
+    if (!x || !x.images[0]) return;
+    var im = x.images[0], old = im.cover;
+    if (old === t) { toast(tr('Bu kare zaten kapak.')); return; }
+    im.cover = t;
+    if (!persist('Reel kapağı seçildi')) { if (old == null) delete im.cover; else im.cover = old; return; }
+    render();
+    flash(id);
+    refreshReel(id);
+    toast(tr('Kapak seçildi: {t}.', { t: clock(t) }), tr('Geri al'), function () {
+      var y = findTile(id);
+      if (!y || !y.images[0]) return;
+      if (old == null) delete y.images[0].cover; else y.images[0].cover = old;
+      if (persist('Geri alındı')) { render(); refreshReel(id); }
+    }, 7000);
+  }
+
+  // The open large view: new poster + caption, without loading the video again.
+  function refreshReel(id) {
+    if (viewer.hidden || vid !== id) return;
+    var y = findTile(id), v = vbody.querySelector('.vvideo video'), cap = vbody.querySelector('.vvideo + .vcount');
+    if (!y) return;
+    if (cap) cap.textContent = reelCaption(y);
+    if (v) {
+      Drive.picture(y.images[0].driveId, y.images[0].mime, 1600, y.images[0].cover).then(function (u) { v.poster = u; }, function () {});
+      v.dispatchEvent(new Event('timeupdate'));
+    }
   }
 
   $('vclose').addEventListener('click', close);
@@ -1291,7 +1436,7 @@
     names();
     render();
     setMode(mode, true);
-    if (!viewer.hidden && vid) show(vid, vindex());          // Feature 7: the open large view too
+    if (!viewer.hidden && vid) { vpicking = false; show(vid, vindex()); }          // Feature 7/9: the open large view too
     if (pick && spot) placeTap(document.querySelector(spot.id ? '.tile[data-id="' + spot.id + '"]' : '.addend'), 0);
   });
 
