@@ -128,7 +128,6 @@ h1 { margin: 0; }
 @media (hover: hover) { .vtool:not(:disabled):hover, .vclose:hover { background: rgba(255,255,255,.14); } .vsort[aria-pressed="true"]:hover { background: #fff; } }
 /* in the large view the notice sits at the top, so it never covers the Sırala buttons */
 body.viewing #mode { display: none; }
-body.viewing .toast { bottom: auto; top: calc(64px + env(safe-area-inset-top, 0px)); }
 .vvideo video { height: min(calc(100vh - 150px), 820px); max-width: 100%; aspect-ratio: 9 / 16; background: #000; }
 /* ---------- F1: add + fill ---------- */
 /* "+" on the left/right edge of a full tile: on hover (computer) or after one tap (phone) */
@@ -335,3 +334,7 @@ body.picking .wrap { padding-bottom: 90px; }
 body.mode-edit .tile.armed .more { opacity: 1; pointer-events: auto; }
 @media (hover: none) { .more { height: 28px; line-height: 28px; padding: 0 11px; } }
 .vtool.vadd { border-color: #fff; }
+
+/* The large view's notice sits near the top, also when the Kütüphane is open behind it (the Kütüphane
+   moves notices to the bottom; both together stretched the notice over the screen). Last in the file on purpose. */
+body.viewing .toast, body.viewing.lib-open .toast { top: calc(64px + env(safe-area-inset-top, 0px)); bottom: auto; left: 50%; }
